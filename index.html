@@ -67,67 +67,344 @@
 const { useState, useEffect, useMemo, useRef } = React;
 
 // ============================================================================
-// 0. ВСТРОЕННЫЙ ЗВУКОВОЙ ДВИЖОК (WEB AUDIO API — РАБОТАЕТ БЕЗ ВНЕШНИХ ФАЙЛОВ)
+// 0. ПРЕМИАЛЬНЫЙ АКУСТИЧЕСКИЙ ДВИЖОК (СТИЛЬ BMW i8 + ХИХИКАНЬЕ СОВЁНКА)
 // ============================================================================
 
 const SoundFX = (() => {
   let ctx = null;
-  const getCtx = () => {
-    if (!ctx && typeof window !== 'undefined') {
+  let masterBus = null;
+
+  const getEngine = () => {
+    if (typeof window === 'undefined') return null;
+    if (!ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (AudioCtx) ctx = new AudioCtx();
+      if (!AudioCtx) return null;
+      ctx = new AudioCtx();
+
+      // Тёплая акустическая шина: мягкий срез верхов + воздушное салонное эхо
+      const masterGain = ctx.createGain();
+      masterGain.gain.value = 0.88;
+
+      const lowpass = ctx.createBiquadFilter();
+      lowpass.type = 'lowpass';
+      lowpass.frequency.value = 2400;
+      lowpass.Q.value = 0.65;
+
+      const delay = ctx.createDelay(0.6);
+      delay.delayTime.value = 0.16;
+      const delayFeedback = ctx.createGain();
+      delayFeedback.gain.value = 0.24;
+      const wetGain = ctx.createGain();
+      wetGain.gain.value = 0.26;
+
+      lowpass.connect(masterGain);
+      lowpass.connect(delay);
+      delay.connect(delayFeedback);
+      delayFeedback.connect(delay);
+      delay.connect(wetGain);
+      wetGain.connect(masterGain);
+      masterGain.connect(ctx.destination);
+
+      masterBus = lowpass;
     }
-    if (ctx && ctx.state === 'suspended') {
+    if (ctx.state === 'suspended') {
       ctx.resume().catch(() => {});
     }
-    return ctx;
+    return { ctx, bus: masterBus };
   };
 
-  const playTone = (freq, duration, type = 'sine', volume = 0.12, delay = 0) => {
+  // Бархатная полифоническая нота с микро-детюном (эффект живого резонанса, как в BMW i8)
+  const playVelvetNote = (freq, startDelay, duration, volume = 0.13, overtoneRatio = 2.0) => {
     try {
-      const c = getCtx();
-      if (!c) return;
-      const osc = c.createOscillator();
-      const gain = c.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, c.currentTime + delay);
-      gain.gain.setValueAtTime(0.001, c.currentTime + delay);
-      gain.gain.exponentialRampToValueAtTime(volume, c.currentTime + delay + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, c.currentTime + delay + duration);
-      osc.connect(gain);
-      gain.connect(c.destination);
-      osc.start(c.currentTime + delay);
-      osc.stop(c.currentTime + delay + duration + 0.02);
+      const eng = getEngine();
+      if (!eng) return;
+      const { ctx: c, bus } = eng;
+      const t0 = c.currentTime + startDelay;
+
+      // Два слегка расстроенных синуса (+1.2 Гц) создают благородное объёмное тепло
+      [0, 1.2].forEach((detuneHz, idx) => {
+        const osc = c.createOscillator();
+        const gain = c.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq + detuneHz, t0);
+
+        const vol = idx === 0 ? volume : volume * 0.45;
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.linearRampToValueAtTime(vol, t0 + 0.026);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
+
+        osc.connect(gain);
+        gain.connect(bus);
+        osc.start(t0);
+        osc.stop(t0 + duration + 0.05);
+      });
+
+      // Хрустальный верхний обертон (быстро затухает, даёт стеклянную «искру»)
+      const overtone = c.createOscillator();
+      const oGain = c.createGain();
+      overtone.type = 'triangle';
+      overtone.frequency.setValueAtTime(freq * overtoneRatio, t0);
+
+      oGain.gain.setValueAtTime(0.0001, t0);
+      oGain.gain.linearRampToValueAtTime(volume * 0.15, t0 + 0.016);
+      oGain.gain.exponentialRampToValueAtTime(0.0001, t0 + duration * 0.42);
+
+      overtone.connect(oGain);
+      oGain.connect(bus);
+      overtone.start(t0);
+      overtone.stop(t0 + duration * 0.46 + 0.04);
     } catch {
       // Игнорируем ограничения автоплея браузера
     }
   };
 
   return {
-    tap: (enabled) => enabled && playTone(520, 0.07, 'triangle', 0.08),
+    // Деликатный тактильный клик
+    tap: (enabled) => {
+      if (!enabled) return;
+      playVelvetNote(587.33, 0, 0.085, 0.065, 1.5);
+    },
+
+    // Правильный ответ: воздушный премиальный аккорд (мягкий мажорный перезвон)
     success: (enabled) => {
       if (!enabled) return;
-      playTone(523.25, 0.14, 'sine', 0.12, 0);
-      playTone(659.25, 0.16, 'sine', 0.12, 0.09);
-      playTone(783.99, 0.24, 'sine', 0.13, 0.18);
+      playVelvetNote(523.25, 0.00, 0.48, 0.11, 2.0);  // C5
+      playVelvetNote(659.25, 0.08, 0.52, 0.10, 2.0);  // E5
+      playVelvetNote(783.99, 0.16, 0.68, 0.12, 2.0);  // G5
+      playVelvetNote(987.77, 0.23, 0.72, 0.07, 2.0);  // B5 (тёплое сияние)
+      playVelvetNote(1046.5, 0.28, 0.80, 0.07, 2.0);  // C6
     },
+
+    // Ошибка / подсказка: фирменный мягкий гонг в стиле BMW i8
+    // Благородная гармоническая пара с плавным нисходящим дыханием — без стресса
     hint: (enabled) => {
       if (!enabled) return;
-      playTone(340, 0.14, 'sine', 0.08, 0);
-      playTone(310, 0.18, 'sine', 0.07, 0.11);
+      // Первое мягкое созвучие (тёплый квинтово-квартовый гонг)
+      playVelvetNote(554.37, 0.00, 0.58, 0.10, 2.0);  // C#5
+      playVelvetNote(369.99, 0.01, 0.62, 0.08, 2.0);  // F#4
+      // Второе, деликатно ниже — «спокойно, давай подумаем ещё»
+      playVelvetNote(440.00, 0.24, 0.78, 0.10, 2.0);  // A4
+      playVelvetNote(329.63, 0.25, 0.82, 0.08, 2.0);  // E4
     },
+
+    // Запуск «2-минутной умной разминки» (перемешанная практика из всех тем + приоритет ошибок)
+  const startWarmup = () => {
+    SoundFX.tap(progress.soundEnabled);
+    const allTasks = CURRICULUM_DATA.modules.flatMap((m) => m.tasks);
+    const mistakeSet = new Set(progress.mistakesQueue);
+    const priority = allTasks.filter((t) => mistakeSet.has(t.id));
+    const others = allTasks
+      .filter((t) => !mistakeSet.has(t.id) && t.type !== 'blitz')
+      .sort(() => Math.random() - 0.5);
+    const picked = [...priority, ...others].slice(0, 5);
+
+    setActiveSession({
+      mode: 'warmup',
+      moduleId: 'daily_warmup',
+      title: 'Умная разминка (2 минуты)',
+      grade: 'Микс правил',
+      introCard: {
+        title: 'Секрет быстрой памяти',
+        text: 'Когда задания из разных тем идут вперемешку, мозг тренируется узнавать правила так же быстро, как на настоящем диктанте!',
+        formula: '5 быстрых вопросов · +опыт и жёлуди'
+      },
+      tasks: picked
+    });
+    setScreen('lesson');
+  };
+
+  // Завершение урока / повышение уровня: тёплая хрустальная арфа
     fanfare: (enabled) => {
       if (!enabled) return;
-      [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) =>
-        playTone(f, 0.28, 'triangle', 0.12, idx * 0.1)
+      [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.5].forEach((f, idx) =>
+        playVelvetNote(f, idx * 0.085, 0.72, 0.10, 2.0)
       );
     },
-    owlHoot: (enabled) => {
-      if (!enabled) return;
-      playTone(440, 0.12, 'sine', 0.09, 0);
-      playTone(587.33, 0.18, 'sine', 0.1, 0.12);
+
+    // Милое мультяшное хихиканье Совёнка при поглаживании («хи-хи-хи, ух!»)
+    owlGiggle: (enabled) => {
+      try {
+        if (!enabled) return;
+        const eng = getEngine();
+        if (!eng) return;
+        const { ctx: c, bus } = eng;
+
+        const playSyllable = (delay, fStart, fPeak, fEnd, dur, vol) => {
+          const t0 = c.currentTime + delay;
+          const osc = c.createOscillator();
+          const gain = c.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(fStart, t0);
+          osc.frequency.exponentialRampToValueAtTime(fPeak, t0 + dur * 0.45);
+          osc.frequency.exponentialRampToValueAtTime(fEnd, t0 + dur);
+
+          gain.gain.setValueAtTime(0.0001, t0);
+          gain.gain.linearRampToValueAtTime(vol, t0 + dur * 0.25);
+          gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+          osc.connect(gain);
+          gain.connect(bus);
+          osc.start(t0);
+          osc.stop(t0 + dur + 0.03);
+        };
+
+        // Игривое «хи-хи-хи» + тёплое «ух!»
+        playSyllable(0.00, 560, 740, 620, 0.095, 0.10);
+        playSyllable(0.11, 610, 810, 670, 0.095, 0.11);
+        playSyllable(0.22, 650, 860, 700, 0.105, 0.10);
+        playSyllable(0.35, 480, 600, 520, 0.160, 0.09);
+      } catch {
+        // ignore
+      }
     }
   };
+})();
+
+// ============================================================================
+// 0.5. ГОЛОС СОВЁНКА (ДОБРЫЙ МУЛЬТЯШНЫЙ ТЕМБР + ПРАВИЛЬНАЯ РУССКАЯ ДИКЦИЯ)
+// ============================================================================
+
+const OwlVoice = (() => {
+  let cachedVoice = null;
+  let pendingTimer = null;
+
+  const pickRussianVoice = () => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+    const voices = window.speechSynthesis.getVoices() || [];
+    const ruVoices = voices.filter((v) => v.lang && v.lang.toLowerCase().startsWith('ru'));
+    if (ruVoices.length === 0) return null;
+
+    // Приоритет самым чистым и мягким русским голосам
+    const preferred = [
+      'google русский',
+      'milena',
+      'svetlana',
+      'irina',
+      'tatyana',
+      'katya',
+      'alena',
+      'microsoft svetlana',
+      'microsoft irina'
+    ];
+    for (const name of preferred) {
+      const found = ruVoices.find((v) => v.name.toLowerCase().includes(name));
+      if (found) return found;
+    }
+    return ruVoices[0];
+  };
+
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    window.speechSynthesis.onvoiceschanged = () => {
+      cachedVoice = pickRussianVoice();
+    };
+  }
+
+  // Тщательная подготовка текста для безупречного произношения и естественных пауз
+  const prepareRussianSpeech = (rawText) => {
+    if (!rawText) return '';
+    return String(rawText)
+      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
+      .replace(/→/g, ', это ')
+      .replace(/·/g, '. ')
+      .replace(/—/g, ', ')
+      .replace(/«|»/g, '')
+      // Орфограммы и сокращения — чтобы голос не запинался
+      .replace(/ЖИ–ШИ/g, 'жи, ши')
+      .replace(/ЧА–ЩА/g, 'ча, ща')
+      .replace(/ЧУ–ЩУ/g, 'чу, щу')
+      .replace(/ЧК–ЧН/g, 'чэ ка, чэ эн')
+      .replace(/ЛАГ\/ЛОЖ/g, 'лаг и лож')
+      .replace(/РАСТ\/РОС/g, 'раст и рос')
+      .replace(/РАСТ\/РАЩ\/РОС/g, 'раст, ращ, рос')
+      .replace(/ПРЕ-\/ПРИ-/g, 'пре и при')
+      .replace(/О\/Ё/g, 'о или ё')
+      .replace(/И\/Ы/g, 'и или ы')
+      .replace(/-ТСЯ/g, 'тся')
+      .replace(/-ТЬСЯ/g, 'ться')
+      .replace(/\[ч’\]/g, 'ч')
+      .replace(/\[щ’\]/g, 'щ')
+      .replace(/\[к\]/g, 'к')
+      .replace(/ж\.р\./g, 'женского рода')
+      .replace(/м\.р\./g, 'мужского рода')
+      .replace(/ср\.р\./g, 'среднего рода')
+      .replace(/1-е скл\./g, 'первое склонение')
+      .replace(/2-е скл\./g, 'второе склонение')
+      .replace(/3-е скл\./g, 'третье склонение')
+      .replace(/И\.п\./g, 'именительный падеж')
+      .replace(/Р\.п\./g, 'родительный падеж')
+      .replace(/\bЪ\b/g, 'твёрдый знак')
+      .replace(/\bЬ\b/g, 'мягкий знак')
+      .replace(/\bъ\b/g, 'твёрдый знак')
+      .replace(/\bь\b/g, 'мягкий знак')
+      .replace(/1–2/g, 'первый и второй')
+      .replace(/3–4/g, 'третий и четвёртый')
+      .replace(/\.\./g, ' ')
+      .replace(/\+/g, 'плюс ')
+      .replace(/!/g, '! ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  };
+
+  const stop = () => {
+    if (pendingTimer) {
+      clearTimeout(pendingTimer);
+      pendingTimer = null;
+    }
+    try {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const speak = (text, enabled = true, { emotion = 'normal', delayMs = 0 } = {}) => {
+    try {
+      if (!enabled || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+      const cleaned = prepareRussianSpeech(text);
+      if (!cleaned) return;
+
+      stop();
+
+      const run = () => {
+        const voice = cachedVoice || pickRussianVoice();
+        if (voice) cachedVoice = voice;
+
+        const utter = new SpeechSynthesisUtterance(cleaned);
+        utter.lang = 'ru-RU';
+        if (voice) utter.voice = voice;
+
+        // Тёплый, аккуратный мультяшный голос: не резкий, чёткий, с хорошей расстановкой
+        if (emotion === 'giggle') {
+          utter.pitch = 1.32;
+          utter.rate = 0.98;
+        } else if (emotion === 'celebrating') {
+          utter.pitch = 1.28;
+          utter.rate = 0.96;
+        } else if (emotion === 'encouraging') {
+          utter.pitch = 1.18;
+          utter.rate = 0.90;
+        } else {
+          utter.pitch = 1.24;
+          utter.rate = 0.94;
+        }
+        utter.volume = 0.95;
+
+        window.speechSynthesis.speak(utter);
+      };
+
+      if (delayMs > 0) {
+        pendingTimer = setTimeout(run, delayMs);
+      } else {
+        run();
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  return { speak, stop };
 })();
 
 // ============================================================================
@@ -293,6 +570,15 @@ const CURRICULUM_DATA = {
     // ------------------- 1–2 КЛАСС (11 заданий в 2 уроках) -------------------
     {
       id: 'mod_1_2_a',
+      teachOwl: {
+        question: 'Ой, я совсем запутался! Подскажи мне, почему в слове «живёт» мы пишем И, а в слове «чайка» — букву А?',
+        options: [
+          { id: 'a', label: 'Потому что ЖИ–ШИ всегда дружат с И, а ЧА–ЩА — с буквой А!', isCorrect: true },
+          { id: 'b', label: 'Потому что так красивее выглядит на бумаге.', isCorrect: false },
+          { id: 'c', label: 'Потому что на них падает ударение.', isCorrect: false }
+        ],
+        thanks: 'Точно! Теперь я запомнил навсегда: ЖИ–ШИ с И, ЧА–ЩА с А! Из тебя вышел замечательный учитель!'
+      },
       grade: '1–2 класс',
       gradeOrder: 1,
       lessonNumber: 'Урок 1',
@@ -405,6 +691,15 @@ const CURRICULUM_DATA = {
     },
     {
       id: 'mod_1_2_b',
+      teachOwl: {
+        question: 'Помоги мне, пожалуйста! Как мне не ошибиться в безударной гласной или парной согласной на конце слова?',
+        options: [
+          { id: 'a', label: 'Просто написать так, как слышится.', isCorrect: false },
+          { id: 'b', label: 'Подобрать проверочное слово, где буква звучит чётко и громко!', isCorrect: true },
+          { id: 'c', label: 'Всегда писать букву О и букву Б.', isCorrect: false }
+        ],
+        thanks: 'Ура, понял! Проверочное слово — как фонарик, который подсвечивает верную букву. Спасибо, учитель!'
+      },
       grade: '1–2 класс',
       gradeOrder: 1,
       lessonNumber: 'Урок 2',
@@ -528,6 +823,15 @@ const CURRICULUM_DATA = {
     // ------------------- 3–4 КЛАСС (12 заданий в 2 уроках) -------------------
     {
       id: 'mod_3_4_a',
+      teachOwl: {
+        question: 'Спасай! Я забыл, когда писать разделительный твёрдый знак (Ъ), а когда мягкий (Ь)!',
+        options: [
+          { id: 'a', label: 'Ъ пишем после приставки на согласный, а Ь — внутри корня или перед окончанием!', isCorrect: true },
+          { id: 'b', label: 'Их можно менять местами в любом слове.', isCorrect: false },
+          { id: 'c', label: 'Ъ пишем только в конце слова.', isCorrect: false }
+        ],
+        thanks: 'Гениально объяснил! Приставка + Ъ (подъезд), внутри корня — Ь (вьюга). Записал себе в блокнот!'
+      },
       grade: '3–4 класс',
       gradeOrder: 2,
       lessonNumber: 'Урок 1',
@@ -645,6 +949,15 @@ const CURRICULUM_DATA = {
     },
     {
       id: 'mod_3_4_b',
+      teachOwl: {
+        question: 'Выручай, друг! Как мне за секунду решить, писать «учится» или «учиться»?',
+        options: [
+          { id: 'a', label: 'Посчитать количество букв в слове.', isCorrect: false },
+          { id: 'b', label: 'Задать вопрос: есть Ь в вопросе «что делать?» — пишем Ь, нет — не пишем!', isCorrect: true },
+          { id: 'c', label: 'Всегда писать с мягким знаком.', isCorrect: false }
+        ],
+        thanks: 'Как просто и чётко! Вопрос работает как зеркало для мягкого знака. Спасибо за урок!'
+      },
       grade: '3–4 класс',
       gradeOrder: 2,
       lessonNumber: 'Урок 2',
@@ -785,6 +1098,15 @@ const CURRICULUM_DATA = {
     // ------------------- 5 КЛАСС (11 заданий в 2 уроках) -------------------
     {
       id: 'mod_5_a',
+      teachOwl: {
+        question: 'Помоги разобраться! Можно ли проверять корни ЛАГ/ЛОЖ и РАСТ/РОС ударением?',
+        options: [
+          { id: 'a', label: 'Да, как обычные безударные гласные.', isCorrect: false },
+          { id: 'b', label: 'Нет! Это корни с чередованием — в них буква зависит от следующей согласной!', isCorrect: true },
+          { id: 'c', label: 'В них всегда пишется только буква А.', isCorrect: false }
+        ],
+        thanks: 'Вот это объяснение! Не проверяем ударением, а смотрим на соседнюю согласную. Ты настоящий профессор!'
+      },
       grade: '5 класс',
       gradeOrder: 3,
       lessonNumber: 'Урок 1',
@@ -901,6 +1223,15 @@ const CURRICULUM_DATA = {
     },
     {
       id: 'mod_5_b',
+      teachOwl: {
+        question: 'Подскажи мне секрет приставок ПРЕ- и ПРИ-! Как их не перепутать?',
+        options: [
+          { id: 'a', label: 'Смотреть на смысл: ПРИ — близость или чуть-чуть, ПРЕ — «очень» или «пере-»!', isCorrect: true },
+          { id: 'b', label: 'Смотреть, звонкая или глухая буква стоит дальше.', isCorrect: false },
+          { id: 'c', label: 'Писать ПРИ только в глаголах.', isCorrect: false }
+        ],
+        thanks: 'Блестяще! Когда переводишь приставку по смыслу, ошибиться невозможно. Спасибо, что научил!'
+      },
       grade: '5 класс',
       gradeOrder: 3,
       lessonNumber: 'Урок 2',
@@ -1035,13 +1366,14 @@ const OWL_LEVELS = [
   { level: 5, minXp: 750, title: 'Профессор Грамотейки', badge: '👑' }
 ];
 
-const OWL_FUN_FACTS = [
-  'Ух-ух! Знаешь, что буква «Ё» — самая молодая в русском алфавите? Ей чуть больше 240 лет!',
-  'Хи-хи, щекотно! А знаешь, что слово «зонтик» пришло к нам раньше, чем слово «зонт»?',
-  'Ты мой лучший друг! С тобой даже самые хитрые исключения становятся лёгкими!',
-  'Секрет от Совёнка: если читать вслух сложные слова, глаза и уши запоминают их в два раза быстрее!',
-  'Ух! В русском языке есть слова на букву Ы — например, названия рек и городов (Ыгыатта)!',
-  'Каждая ошибка — это просто ступенька вверх. Учёные обожают ошибки, потому что на них учатся!'
+const OWL_PET_REACTIONS = [
+  'Хи-хи, щекотно! Мне так нравится, когда ты меня гладишь! Пойдём покорим новое правило?',
+  'Ой, как приятно! Хи-хи! А знаешь, что буква Ё — самая молодая в русском алфавите? Ей чуть больше двухсот сорока лет!',
+  'Хи-хи-хи, щекотушки! Ты мой самый добрый друг! С тобой даже трудные исключения становятся лёгкими!',
+  'Ух-ух, спасибо! А знаешь, что слово «зонтик» пришло в русский язык раньше, чем слово «зонт»?',
+  'Как здорово! Секрет от меня: если прочитать сложное слово вслух, глаза и уши запомнят его в два раза быстрее!',
+  'Хи-хи, погладь ещё! Помни: каждая ошибка — это просто ступенька вверх. Настоящие учёные обожают учиться на ошибках!',
+  'Ух, как уютно! А ты знал, что в русском языке есть названия рек и городов на букву Ы? Например, река Ыгыатта!'
 ];
 
 const SHOP_ACCESSORIES = [
@@ -1113,6 +1445,7 @@ const DEFAULT_PROGRESS = {
   streak: 1,
   lastPlayedDate: null,
   soundEnabled: true,
+  voiceEnabled: true,
   completedModules: {},
   mistakesQueue: [],
   mistakeHistory: {},
@@ -1169,6 +1502,7 @@ function validateProgressState(raw) {
     streak: typeof raw.streak === 'number' && raw.streak >= 0 ? Math.floor(raw.streak) : DEFAULT_PROGRESS.streak,
     lastPlayedDate: typeof raw.lastPlayedDate === 'string' ? raw.lastPlayedDate : null,
     soundEnabled: typeof raw.soundEnabled === 'boolean' ? raw.soundEnabled : true,
+    voiceEnabled: typeof raw.voiceEnabled === 'boolean' ? raw.voiceEnabled : true,
     completedModules:
       raw.completedModules && typeof raw.completedModules === 'object' ? raw.completedModules : {},
     mistakesQueue,
@@ -1562,11 +1896,21 @@ function App() {
     });
   };
 
-  // Погладить Совёнка
+  const toggleVoice = () => {
+    setProgress((prev) => {
+      const next = !prev.voiceEnabled;
+      if (!next) OwlVoice.stop();
+      else OwlVoice.speak('Привет! Мой голос снова включён!', true);
+      return { ...prev, voiceEnabled: next };
+    });
+  };
+
+  // Погладить Совёнка: милое хихиканье + задержка 380мс + живой добрый ответ
   const handlePetOwl = () => {
-    SoundFX.owlHoot(progress.soundEnabled);
-    const randomFact = OWL_FUN_FACTS[Math.floor(Math.random() * OWL_FUN_FACTS.length)];
-    setOwlBubble(randomFact);
+    SoundFX.owlGiggle(progress.soundEnabled);
+    const randomReaction = OWL_PET_REACTIONS[Math.floor(Math.random() * OWL_PET_REACTIONS.length)];
+    setOwlBubble(randomReaction);
+    OwlVoice.speak(randomReaction, progress.voiceEnabled, { emotion: 'giggle', delayMs: 380 });
     setProgress((prev) => {
       const todayStr = getTodayStr();
       const isSame = prev.dailyDate === todayStr;
@@ -1604,6 +1948,7 @@ function App() {
       title: mod.title,
       grade: mod.grade,
       introCard: mod.introCard,
+      teachOwl: mod.teachOwl,
       tasks: mod.tasks
     });
     setScreen('lesson');
@@ -1633,9 +1978,15 @@ function App() {
   };
 
   // Завершение урока
-  const handleLessonFinish = ({ correctFirstTryCount, totalTasks, fixedTaskIds, failedTaskIds }) => {
-    const isMistakeReview = activeSession?.mode === 'mistakes';
-    const reward = calculateLessonReward(correctFirstTryCount, totalTasks, isMistakeReview);
+  const handleLessonFinish = ({ correctFirstTryCount, totalTasks, fixedTaskIds, failedTaskIds, taughtOwlBonus = false }) => {
+    const isMistakeReview = activeSession?.mode === 'mistakes' || activeSession?.mode === 'warmup';
+    const baseReward = calculateLessonReward(correctFirstTryCount, totalTasks, isMistakeReview);
+    const reward = {
+      ...baseReward,
+      acorns: baseReward.acorns + (taughtOwlBonus ? 10 : 0),
+      xp: baseReward.xp + (taughtOwlBonus ? 15 : 0),
+      taughtOwlBonus
+    };
     const todayStr = getTodayStr();
     const prevLevel = getOwlLevelInfo(progress.xp).current.level;
     const nextLevel = getOwlLevelInfo(progress.xp + reward.xp).current.level;
@@ -1800,7 +2151,8 @@ function App() {
             session={activeSession}
             equippedItems={progress.equippedItems}
             soundEnabled={progress.soundEnabled}
-            onExit={() => setScreen('home')}
+            voiceEnabled={progress.voiceEnabled}
+            onExit={() => { OwlVoice.stop(); setScreen('home'); }}
             onFinish={handleLessonFinish}
           />
         );
@@ -1820,12 +2172,21 @@ function App() {
             }}
           />
         );
+      case 'rulebook':
+        return (
+          <RulebookScreen
+            progress={progress}
+            voiceEnabled={progress.voiceEnabled}
+            onBack={() => { OwlVoice.stop(); setScreen('home'); }}
+          />
+        );
       case 'owl_room':
         return (
           <OwlRoomScreen
             progress={progress}
             owlLevelInfo={owlLevelInfo}
-            onBack={() => setScreen('home')}
+            voiceEnabled={progress.voiceEnabled}
+            onBack={() => { OwlVoice.stop(); setScreen('home'); }}
             onPetOwl={handlePetOwl}
             onBuyOrToggleItem={handleBuyOrToggleItem}
             onBuyOrSelectBg={handleBuyOrSelectBg}
@@ -1853,9 +2214,12 @@ function App() {
             setSelectedGradeFilter={setSelectedGradeFilter}
             onPetOwl={handlePetOwl}
             onToggleSound={toggleSound}
+            onToggleVoice={toggleVoice}
             onClaimQuest={handleClaimQuest}
             onStartModule={startModule}
             onStartMistakes={startMistakeReview}
+            onStartWarmup={startWarmup}
+            onOpenRulebook={() => { SoundFX.tap(progress.soundEnabled); setScreen('rulebook'); }}
             onOpenOwlRoom={() => {
               SoundFX.tap(progress.soundEnabled);
               setScreen('owl_room');
@@ -1942,9 +2306,12 @@ function HomeScreen({
   setSelectedGradeFilter,
   onPetOwl,
   onToggleSound,
+  onToggleVoice,
   onClaimQuest,
   onStartModule,
   onStartMistakes,
+  onStartWarmup,
+  onOpenRulebook,
   onOpenOwlRoom,
   onOpenParents
 }) {
@@ -2014,10 +2381,23 @@ function HomeScreen({
             <span className="font-black text-yellow-900 text-base">{totalStars}</span>
           </div>
           <button
+            onClick={onToggleVoice}
+            className={`px-2.5 py-2 rounded-2xl border-2 text-xs font-black transition flex items-center gap-1 ${
+              progress.voiceEnabled
+                ? 'bg-indigo-50 border-indigo-200 text-indigo-700 hover:bg-indigo-100'
+                : 'bg-white border-slate-200 text-slate-400 hover:bg-slate-50'
+            }`}
+            aria-label={progress.voiceEnabled ? 'Выключить голос Совёнка' : 'Включить голос Совёнка'}
+            title={progress.voiceEnabled ? 'Голос Совёнка включён' : 'Голос Совёнка выключен'}
+          >
+            <span>🦉</span>
+            <span className="hidden sm:inline">{progress.voiceEnabled ? 'Голос' : 'Без голоса'}</span>
+          </button>
+          <button
             onClick={onToggleSound}
             className="p-2 rounded-2xl bg-white border-2 border-slate-200 text-slate-600 hover:bg-slate-50 transition"
-            aria-label={progress.soundEnabled ? 'Выключить звук' : 'Включить звук'}
-            title={progress.soundEnabled ? 'Звук включён' : 'Звук выключен'}
+            aria-label={progress.soundEnabled ? 'Выключить звуки' : 'Включить звуки'}
+            title={progress.soundEnabled ? 'Звуки включены' : 'Звуки выключены'}
           >
             {progress.soundEnabled ? <Volume2 className="w-5 h-5" /> : <VolumeX className="w-5 h-5 text-slate-400" />}
           </button>
@@ -2121,6 +2501,41 @@ function HomeScreen({
             );
           })}
         </div>
+      </section>
+
+      {/* Умная 2-минутная разминка (перемешанная практика) */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <button
+          onClick={onStartWarmup}
+          className="btn-3d text-left p-4 rounded-3xl bg-gradient-to-r from-sky-500 to-indigo-500 border-b-4 border-indigo-700 text-white flex items-center justify-between gap-3 shadow-md"
+        >
+          <div className="flex items-center gap-3.5">
+            <div className="w-12 h-12 rounded-2xl bg-white/20 flex items-center justify-center shrink-0">
+              <Zap className="w-6 h-6 text-yellow-300 fill-yellow-300" />
+            </div>
+            <div>
+              <span className="font-black text-base sm:text-lg block leading-tight">Умная разминка</span>
+              <span className="text-xs font-bold text-sky-100">5 случайных заданий · 2 минуты</span>
+            </div>
+          </div>
+          <ChevronRight className="w-6 h-6 shrink-0 opacity-90" />
+        </button>
+
+        <button
+          onClick={onOpenRulebook}
+          className="btn-3d text-left p-4 rounded-3xl bg-gradient-to-r from-amber-400 to-orange-400 border-b-4 border-orange-600 text-amber-950 flex items-center justify-between gap-3 shadow-md"
+        >
+          <div className="flex items-center gap-3.5">
+            <div className="w-12 h-12 rounded-2xl bg-white/40 flex items-center justify-center shrink-0">
+              <BookOpen className="w-6 h-6 text-amber-950" />
+            </div>
+            <div>
+              <span className="font-black text-base sm:text-lg block leading-tight">Книга правил</span>
+              <span className="text-xs font-extrabold text-amber-900/80">Коллекция открытий с озвучкой</span>
+            </div>
+          </div>
+          <ChevronRight className="w-6 h-6 shrink-0 opacity-80" />
+        </button>
       </section>
 
       {/* Быстрые переходы */}
@@ -2297,8 +2712,12 @@ function HomeScreen({
 // 8. ИГРОВОЙ ДВИЖОК УРОКА (ВВОДНАЯ КАРТОЧКА + 5 МЕХАНИК + СОКРАТОВСКИЕ ПОДСКАЗКИ)
 // ============================================================================
 
-function LessonEngine({ session, equippedItems, soundEnabled, onExit, onFinish }) {
+function LessonEngine({ session, equippedItems, soundEnabled, voiceEnabled, onExit, onFinish }) {
   const [showIntro, setShowIntro] = useState(Boolean(session.introCard));
+  const [showTeachOwl, setShowTeachOwl] = useState(false);
+  const [teachSelectedId, setTeachSelectedId] = useState(null);
+  const [teachSolved, setTeachSolved] = useState(false);
+  const [teachHintMode, setTeachHintMode] = useState(false);
   const [taskIndex, setTaskIndex] = useState(0);
   const [status, setStatus] = useState('idle'); // 'idle' | 'hint' | 'correct'
   const [hasFailedCurrent, setHasFailedCurrent] = useState(false);
@@ -2318,6 +2737,27 @@ function LessonEngine({ session, equippedItems, soundEnabled, onExit, onFinish }
   const currentTask = session.tasks[taskIndex];
   const totalTasks = session.tasks.length;
   const progressPercent = Math.round(((taskIndex + (status === 'correct' ? 1 : 0)) / totalTasks) * 100);
+
+  // Озвучиваем «Секрет урока» при открытии
+  useEffect(() => {
+    if (showIntro && session.introCard) {
+      OwlVoice.speak(session.introCard.text, voiceEnabled, { emotion: 'normal' });
+    }
+    return () => OwlVoice.stop();
+  }, [showIntro]);
+
+  // Озвучиваем похвалу или мягкую подсказку Совёнка
+  useEffect(() => {
+    if (showIntro) return;
+    if (status === 'correct') {
+      const text = hasFailedCurrent
+        ? 'Ты не сдался, разобрался в подсказке и нашёл верный ответ — так и растут знатоки!'
+        : currentTask.praise;
+      OwlVoice.speak(text, voiceEnabled, { emotion: 'celebrating' });
+    } else if (status === 'hint') {
+      OwlVoice.speak(currentTask.socraticHint, voiceEnabled, { emotion: 'encouraging' });
+    }
+  }, [status, taskIndex]);
 
   const resetTaskState = () => {
     setStatus('idle');
@@ -2354,12 +2794,16 @@ function LessonEngine({ session, equippedItems, soundEnabled, onExit, onFinish }
     if (taskIndex + 1 < totalTasks) {
       setTaskIndex((i) => i + 1);
       resetTaskState();
+    } else if (session.teachOwl && !showTeachOwl) {
+      setShowTeachOwl(true);
+      OwlVoice.speak(session.teachOwl.question, voiceEnabled, { emotion: 'normal' });
     } else {
       onFinish({
         correctFirstTryCount,
         totalTasks,
         fixedTaskIds,
-        failedTaskIds
+        failedTaskIds,
+        taughtOwlBonus: teachSolved
       });
     }
   };
@@ -2417,6 +2861,100 @@ function LessonEngine({ session, equippedItems, soundEnabled, onExit, onFinish }
           >
             Понятно, начинаем!
           </button>
+        </div>
+      </div>
+    );
+  }
+
+
+  // Финальный шаг (метод Фейнмана): ребёнок объясняет правило Совёнку
+  if (showTeachOwl && session.teachOwl) {
+    const t = session.teachOwl;
+    const handleTeachChoice = (opt) => {
+      if (teachSolved) return;
+      setTeachSelectedId(opt.id);
+      if (opt.isCorrect) {
+        SoundFX.success(soundEnabled);
+        setTeachSolved(true);
+        setTeachHintMode(false);
+        OwlVoice.speak(t.thanks, voiceEnabled, { emotion: 'celebrating' });
+      } else {
+        SoundFX.hint(soundEnabled);
+        setTeachHintMode(true);
+        OwlVoice.speak('Хм, кажется, в уроке мы открыли другой секрет! Попробуй объяснить ещё раз.', voiceEnabled, { emotion: 'encouraging' });
+      }
+    };
+
+    return (
+      <div className="max-w-xl mx-auto py-5 space-y-5 animate-pop">
+        <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-lg border-2 border-violet-200 space-y-5">
+          <div className="flex items-center justify-between">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-violet-100 text-violet-800 text-xs font-black">
+              🎓 Бонус учителя · +10 🌰 +15 опыта
+            </span>
+            <button
+              type="button"
+              onClick={() => OwlVoice.speak(teachSolved ? t.thanks : t.question, true)}
+              className="p-2 rounded-xl bg-violet-50 text-violet-600 hover:bg-violet-100"
+              aria-label="Послушать Совёнка"
+            >
+              <Volume2 className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-4">
+            <OwlMascot
+              emotion={teachSolved ? 'celebrating' : 'thinking'}
+              equippedItems={equippedItems}
+              size={92}
+              className="shrink-0"
+            />
+            <div className="bg-violet-50 rounded-2xl p-4 border-2 border-violet-100 font-bold text-slate-800 text-sm sm:text-base">
+              {teachSolved ? t.thanks : t.question}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3">
+            {t.options.map((opt) => {
+              const isSelected = teachSelectedId === opt.id;
+              let style = 'bg-white border-slate-200 border-b-slate-300 hover:border-violet-400 hover:bg-violet-50 text-slate-800';
+              if (teachSolved && opt.isCorrect) {
+                style = 'bg-emerald-500 border-emerald-600 border-b-emerald-700 text-white';
+              } else if (teachHintMode && isSelected && !opt.isCorrect) {
+                style = 'bg-amber-200 border-amber-400 border-b-amber-500 text-amber-950';
+              }
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => handleTeachChoice(opt)}
+                  disabled={teachSolved}
+                  className={`btn-3d w-full text-left px-5 py-4 rounded-2xl border-2 border-b-4 font-extrabold text-base sm:text-lg ${style}`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {teachSolved && (
+            <button
+              type="button"
+              onClick={() => {
+                SoundFX.tap(soundEnabled);
+                onFinish({
+                  correctFirstTryCount,
+                  totalTasks,
+                  fixedTaskIds,
+                  failedTaskIds,
+                  taughtOwlBonus: true
+                });
+              }}
+              className="btn-3d w-full py-4 rounded-2xl bg-emerald-500 border-b-4 border-emerald-700 hover:bg-emerald-600 text-white font-black text-lg shadow-md"
+            >
+              Забрать награду!
+            </button>
+          )}
         </div>
       </div>
     );
@@ -2537,11 +3075,11 @@ function LessonEngine({ session, equippedItems, soundEnabled, onExit, onFinish }
         </div>
       </div>
 
-      {/* Маскот с живой педагогической репликой */}
+      {/* Маскот с живой педагогической репликой и озвучкой */}
       <div className="flex items-center gap-3 bg-white/90 rounded-3xl p-3 border-2 border-amber-100 shadow-sm">
         <OwlMascot emotion={owlEmotion} equippedItems={equippedItems} size={72} className="shrink-0" />
         <div
-          className={`rounded-2xl px-4 py-3 border-2 text-sm sm:text-base font-bold flex-1 transition-colors ${
+          className={`rounded-2xl px-4 py-3 border-2 text-sm sm:text-base font-bold flex-1 flex items-center justify-between gap-2 transition-colors ${
             status === 'correct'
               ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
               : status === 'hint'
@@ -2549,7 +3087,16 @@ function LessonEngine({ session, equippedItems, soundEnabled, onExit, onFinish }
               : 'bg-sky-50/60 border-sky-100 text-slate-700'
           }`}
         >
-          {owlSpeech}
+          <span>{owlSpeech}</span>
+          <button
+            type="button"
+            onClick={() => OwlVoice.speak(owlSpeech, true, { emotion: owlEmotion })}
+            className="p-2 rounded-xl bg-white/80 hover:bg-white text-indigo-600 shrink-0 transition shadow-sm"
+            aria-label="Послушать Совёнка"
+            title="Послушать Совёнка"
+          >
+            <Volume2 className="w-4 h-4" />
+          </button>
         </div>
       </div>
 
@@ -2946,6 +3493,7 @@ function SummaryScreen({ summary, streak, equippedItems, onGoHome, onOpenOwlRoom
 function OwlRoomScreen({
   progress,
   owlLevelInfo,
+  voiceEnabled,
   onBack,
   onPetOwl,
   onBuyOrToggleItem,
@@ -2965,6 +3513,7 @@ function OwlRoomScreen({
     const ok = onFeedOwl(treat);
     if (ok) {
       setRoomReaction(treat.reaction);
+      OwlVoice.speak(treat.reaction, voiceEnabled, { emotion: 'celebrating' });
       setCelebrating(true);
       setTimeout(() => setCelebrating(false), 1400);
     }
@@ -3003,7 +3552,8 @@ function OwlRoomScreen({
           interactive
           onPet={() => {
             onPetOwl();
-            setRoomReaction('Ух-ух, как приятно! Спасибо, что заглянул ко мне!');
+            const reply = OWL_PET_REACTIONS[Math.floor(Math.random() * OWL_PET_REACTIONS.length)];
+            setRoomReaction(reply);
           }}
         />
 
@@ -3165,6 +3715,139 @@ function OwlRoomScreen({
           })}
         </div>
       )}
+    </div>
+  );
+}
+
+
+// ============================================================================
+// 10.5. УМНАЯ КНИГА ПРАВИЛ (КОЛЛЕКЦИЯ ОТКРЫТИЙ С ЖИВОЙ ОЗВУЧКОЙ)
+// ============================================================================
+
+function RulebookScreen({ progress, voiceEnabled, onBack }) {
+  const [gradeTab, setGradeTab] = useState('all');
+
+  const filteredModules =
+    gradeTab === 'all'
+      ? CURRICULUM_DATA.modules
+      : CURRICULUM_DATA.modules.filter((m) => m.grade === gradeTab);
+
+  const unlockedCount = Object.keys(progress.completedModules).length;
+
+  return (
+    <div className="space-y-5 pb-10">
+      <div className="flex items-center justify-between bg-white rounded-3xl p-4 shadow-sm border-2 border-amber-100">
+        <button
+          onClick={onBack}
+          className="btn-3d flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-slate-100 border-b-4 border-slate-200 hover:bg-slate-200 font-black text-slate-700 min-h-[44px]"
+        >
+          <ArrowLeft className="w-5 h-5" /> Назад
+        </button>
+        <h2 className="text-lg sm:text-xl font-black text-slate-800 flex items-center gap-2">
+          <BookOpen className="w-6 h-6 text-amber-500" />
+          Книга правил
+        </h2>
+        <span className="px-3 py-1.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs font-black text-amber-900">
+          {unlockedCount} / {CURRICULUM_DATA.modules.length}
+        </span>
+      </div>
+
+      {/* Фильтр по классам */}
+      <div className="flex flex-wrap gap-2">
+        {['all', '1–2 класс', '3–4 класс', '5 класс'].map((g) => (
+          <button
+            key={g}
+            onClick={() => setGradeTab(g)}
+            className={`btn-3d px-4 py-2 rounded-2xl text-sm font-black border-b-4 ${
+              gradeTab === g
+                ? 'bg-amber-400 border-amber-600 text-amber-950'
+                : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            {g === 'all' ? 'Все классы' : g}
+          </button>
+        ))}
+      </div>
+
+      {/* Страницы книги */}
+      <div className="space-y-4">
+        {filteredModules.map((mod) => {
+          const isUnlocked = Boolean(progress.completedModules[mod.id]);
+          return (
+            <div
+              key={mod.id}
+              className={`rounded-3xl p-5 border-2 shadow-sm transition ${
+                isUnlocked
+                  ? 'bg-white border-amber-200'
+                  : 'bg-slate-50/80 border-slate-200'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-3 mb-3">
+                <div>
+                  <span className={`inline-block px-3 py-0.5 rounded-full text-xs font-black ${mod.badgeBg}`}>
+                    {mod.grade} · {mod.lessonNumber}
+                  </span>
+                  <h3 className="text-lg font-black text-slate-800 mt-1">{mod.title}</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    OwlVoice.speak(
+                      `${mod.title}. ${mod.introCard.text}`,
+                      true,
+                      { emotion: 'normal' }
+                    )
+                  }
+                  className="btn-3d p-2.5 rounded-2xl bg-indigo-50 border-b-4 border-indigo-200 text-indigo-600 hover:bg-indigo-100 shrink-0"
+                  title="Послушать правило от Совёнка"
+                >
+                  <Volume2 className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-sky-50 border border-sky-200 text-sky-950 font-black text-sm sm:text-base mb-3">
+                {mod.introCard.formula}
+              </div>
+
+              <p className="text-sm text-slate-600 font-bold mb-3">{mod.introCard.text}</p>
+
+              {/* Мини-карточки правил внутри урока */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {mod.tasks
+                  .filter((t) => t.type !== 'blitz')
+                  .map((t) => {
+                    const needsReview = progress.mistakesQueue.includes(t.id);
+                    return (
+                      <div
+                        key={t.id}
+                        className={`p-3 rounded-2xl border text-xs sm:text-sm ${
+                          needsReview
+                            ? 'bg-amber-50 border-amber-200'
+                            : isUnlocked
+                            ? 'bg-emerald-50/60 border-emerald-200'
+                            : 'bg-white border-slate-200'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <span className="font-black text-slate-800">{t.ruleTag}</span>
+                          <button
+                            type="button"
+                            onClick={() => OwlVoice.speak(t.rule, true)}
+                            className="text-indigo-500 hover:text-indigo-700 p-1"
+                            title="Озвучить правило"
+                          >
+                            <Volume2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <p className="text-slate-600 font-semibold leading-snug">{t.rule}</p>
+                      </div>
+                    );
+                  })}
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
