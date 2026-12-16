@@ -187,33 +187,7 @@ const SoundFX = (() => {
       playVelvetNote(329.63, 0.25, 0.82, 0.08, 2.0);  // E4
     },
 
-    // Запуск «2-минутной умной разминки» (перемешанная практика из всех тем + приоритет ошибок)
-  const startWarmup = () => {
-    SoundFX.tap(progress.soundEnabled);
-    const allTasks = CURRICULUM_DATA.modules.flatMap((m) => m.tasks);
-    const mistakeSet = new Set(progress.mistakesQueue);
-    const priority = allTasks.filter((t) => mistakeSet.has(t.id));
-    const others = allTasks
-      .filter((t) => !mistakeSet.has(t.id) && t.type !== 'blitz')
-      .sort(() => Math.random() - 0.5);
-    const picked = [...priority, ...others].slice(0, 5);
-
-    setActiveSession({
-      mode: 'warmup',
-      moduleId: 'daily_warmup',
-      title: 'Умная разминка (2 минуты)',
-      grade: 'Микс правил',
-      introCard: {
-        title: 'Секрет быстрой памяти',
-        text: 'Когда задания из разных тем идут вперемешку, мозг тренируется узнавать правила так же быстро, как на настоящем диктанте!',
-        formula: '5 быстрых вопросов · +опыт и жёлуди'
-      },
-      tasks: picked
-    });
-    setScreen('lesson');
-  };
-
-  // Завершение урока / повышение уровня: тёплая хрустальная арфа
+    // Завершение урока / повышение уровня: тёплая хрустальная арфа
     fanfare: (enabled) => {
       if (!enabled) return;
       [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.5].forEach((f, idx) =>
@@ -1973,6 +1947,32 @@ function App() {
         formula: 'Ошибки → Опыт → Уверенность'
       },
       tasks: reviewTasks
+    });
+    setScreen('lesson');
+  };
+
+  // Запуск «2-минутной умной разминки» (перемешанная практика из всех тем + приоритет ошибок)
+  const startWarmup = () => {
+    SoundFX.tap(progress.soundEnabled);
+    const allTasks = CURRICULUM_DATA.modules.flatMap((m) => m.tasks);
+    const mistakeSet = new Set(progress.mistakesQueue);
+    const priority = allTasks.filter((t) => mistakeSet.has(t.id));
+    const others = allTasks
+      .filter((t) => !mistakeSet.has(t.id) && t.type !== 'blitz')
+      .sort(() => Math.random() - 0.5);
+    const picked = [...priority, ...others].slice(0, 5);
+
+    setActiveSession({
+      mode: 'warmup',
+      moduleId: 'daily_warmup',
+      title: 'Умная разминка (2 минуты)',
+      grade: 'Микс правил',
+      introCard: {
+        title: 'Секрет быстрой памяти',
+        text: 'Когда задания из разных тем идут вперемешку, мозг тренируется узнавать правила так же быстро, как на настоящем диктанте!',
+        formula: '5 быстрых вопросов · +опыт и жёлуди'
+      },
+      tasks: picked
     });
     setScreen('lesson');
   };
